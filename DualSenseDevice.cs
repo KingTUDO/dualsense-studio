@@ -4,6 +4,7 @@ using System;
 using System.Collections.Generic;
 using System.ComponentModel;
 using System.IO;
+using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
 using System.Threading;
 using System.Threading.Tasks;
@@ -122,14 +123,15 @@ namespace DualSenseStudio
             }
         }
 
-        internal async Task<int> ReadReportAsync(byte[] report, CancellationToken cancellationToken)
+        [AsyncMethodBuilder(typeof(PoolingAsyncValueTaskMethodBuilder<>))]
+        internal async ValueTask<int> ReadReportAsync(byte[] report, CancellationToken cancellationToken)
         {
             if (report == null)
                 throw new ArgumentNullException(nameof(report));
             if (report.Length < UsbInputLength)
                 throw new ArgumentException("O buffer de entrada deve ter pelo menos 64 bytes.", nameof(report));
 
-            int count = await input.ReadAsync(report, 0, UsbInputLength, cancellationToken).ConfigureAwait(false);
+            int count = await input.ReadAsync(report.AsMemory(0, UsbInputLength), cancellationToken).ConfigureAwait(false);
             if (count != UsbInputLength || report[0] != 0x01)
                 throw new IOException("O DualSense retornou um relatório USB de entrada inesperado.");
             return count;

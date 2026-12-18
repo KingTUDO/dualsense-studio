@@ -8,22 +8,23 @@ internal sealed class AxisEditor : StudioCard
     private readonly NumericUpDown inner = MainForm.Percentage(0);
     private readonly NumericUpDown end = MainForm.Percentage(100);
     private readonly NumericUpDown anti = MainForm.Percentage(0);
+    private readonly NumericUpDown antiBuffer = MainForm.Percentage(0);
     private readonly ComboBox curve = MainForm.ListBox(["Linear", "Suave", "Agressiva", "Larga", "Extra larga"]);
-    private readonly ComboBox shape = MainForm.ListBox(["Radial", "Axial", "Quadrada"]);
+    private readonly ComboBox shape = MainForm.ListBox(["Círculo", "Cruz", "Quadrado"]);
     private bool setting;
 
     public event EventHandler? SettingsChanged;
-    public AxisSettings Settings => new((int)inner.Value, (int)end.Value, (int)anti.Value, (ResponseCurve)curve.SelectedIndex);
+    public AxisSettings Settings => new((int)inner.Value, (int)end.Value, (int)anti.Value, (ResponseCurve)curve.SelectedIndex, (int)antiBuffer.Value);
     public DeadzoneShape Shape => (DeadzoneShape)shape.SelectedIndex;
 
     public AxisEditor(string name, bool hasShape)
     {
         Width = 337;
-        Height = hasShape ? 255 : 218;
+        Height = hasShape ? 292 : 218;
         BackColor = MainForm.Canvas;
         Margin = new(3, 0, 12, 14);
         Padding = new(16, 11, 15, 11);
-        var table = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 2, RowCount = hasShape ? 6 : 5, Margin = Padding.Empty, BackColor = Color.Transparent };
+        var table = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 2, RowCount = hasShape ? 7 : 5, Margin = Padding.Empty, BackColor = Color.Transparent };
         table.ColumnStyles.Add(new(SizeType.Percent, 56));
         table.ColumnStyles.Add(new(SizeType.Percent, 44));
         for (int row = 0; row < table.RowCount; row++) table.RowStyles.Add(new(SizeType.Percent, 100f / table.RowCount));
@@ -32,14 +33,16 @@ internal sealed class AxisEditor : StudioCard
         table.Controls.Add(title, 0, 0);
         table.SetColumnSpan(title, 2);
         AddRow(table, 1, "Zona morta interna %", inner);
-        AddRow(table, 2, "Saída máxima em %", end);
+        AddRow(table, 2, hasShape ? "Zona morta externa %" : "Saída máxima em %", end);
         AddRow(table, 3, "Anti-zona morta %", anti);
         AddRow(table, 4, "Curva", curve);
-        if (hasShape) AddRow(table, 5, "Formato", shape);
+        if (hasShape) AddRow(table, 5, "Formato da zona morta", shape);
+        if (hasShape) AddRow(table, 6, "Buffer anti-zona %", antiBuffer);
         Controls.Add(table);
         inner.Maximum = 99;
         end.Minimum = 1;
         anti.Maximum = 99;
+        antiBuffer.Maximum = 99;
         curve.Width = 115;
         shape.Width = 115;
         inner.ValueChanged += (_, _) =>
@@ -55,6 +58,7 @@ internal sealed class AxisEditor : StudioCard
             Changed();
         };
         anti.ValueChanged += (_, _) => Changed();
+        antiBuffer.ValueChanged += (_, _) => Changed();
         curve.SelectedIndexChanged += (_, _) => Changed();
         shape.SelectedIndexChanged += (_, _) => Changed();
     }
@@ -67,6 +71,7 @@ internal sealed class AxisEditor : StudioCard
             inner.Value = Math.Clamp(settings.Inner, 0, 99);
             end.Value = Math.Clamp(settings.End, (int)inner.Value + 1, 100);
             anti.Value = Math.Clamp(settings.Anti, 0, 99);
+            antiBuffer.Value = Math.Clamp(settings.AntiBuffer, 0, 99);
             curve.SelectedIndex = Math.Clamp((int)settings.Curve, 0, curve.Items.Count - 1);
             shape.SelectedIndex = Math.Clamp((int)format, 0, shape.Items.Count - 1);
         }
@@ -148,6 +153,20 @@ internal sealed class StickView : StudioCard
 {
     private long raw;
     private long output;
+    private AxisSettings left = new();
+    private AxisSettings right = new();
+    private DeadzoneShape leftShape;
+    private DeadzoneShape rightShape;
+
+    public void UpdateSettings(AxisSettings leftSettings, DeadzoneShape leftFormat,
+        AxisSettings rightSettings, DeadzoneShape rightFormat)
+    {
+        left = leftSettings;
+        right = rightSettings;
+        leftShape = leftFormat;
+        rightShape = rightFormat;
+        Invalidate();
+    }
 
     public StickView()
     {
@@ -170,15 +189,15 @@ internal sealed class StickView : StudioCard
     {
         base.OnPaint(e);
         e.Graphics.SmoothingMode = System.Drawing.Drawing2D.SmoothingMode.AntiAlias;
-        Draw(e.Graphics, 86, 0, "Esquerdo");
-        Draw(e.Graphics, 257, 2, "Direito");
+        Draw(e.Graphics, 86, 0, "Esquerdo", left, leftShape);
+        Draw(e.Graphics, 257, 2, "Direito", right, rightShape);
         using var actual = new SolidBrush(Color.FromArgb(133, 151, 195));
         using var adjusted = new SolidBrush(MainForm.Accent);
         e.Graphics.DrawString("●  Posição física", Font, actual, 352, 57);
         e.Graphics.DrawString("●  Posição ajustada", Font, adjusted, 352, 85);
     }
 
-    private void Draw(Graphics g, float centerX, int axis, string name)
+    private void Draw(Graphics g, float centerX, int axis, string name, AxisSettings settings, DeadzoneShape shape)
     {
         const float centerY = 69;
         const float radius = 50;
@@ -186,6 +205,26 @@ internal sealed class StickView : StudioCard
         using var actual = new SolidBrush(Color.FromArgb(133, 151, 195));
         using var adjusted = new SolidBrush(MainForm.Accent);
         using var text = new SolidBrush(MainForm.TextColor);
+        using var zone = new SolidBrush(Color.FromArgb(75, 94, 191, 255));
+        using var outer = new Pen(Color.FromArgb(160, 94, 191, 255));
+        float innerRadius = radius * Math.Clamp(settings.Inner, 0, 99) / 100f;
+        float outerRadius = radius * Math.Clamp(settings.End, 1, 100) / 100f;
+        if (shape == DeadzoneShape.Radial)
+            g.FillEllipse(zone, centerX - innerRadius, centerY - innerRadius, innerRadius * 2, innerRadius * 2);
+        else if (shape == DeadzoneShape.Quadrada)
+            g.FillRectangle(zone, centerX - innerRadius, centerY - innerRadius, innerRadius * 2, innerRadius * 2);
+        else if (innerRadius > 0)
+        {
+            var saved = g.Save();
+            g.SetClip(new RectangleF(centerX - radius, centerY - radius, radius * 2, radius * 2));
+            g.FillRectangle(zone, centerX - innerRadius, centerY - radius, innerRadius * 2, radius * 2);
+            g.FillRectangle(zone, centerX - radius, centerY - innerRadius, radius * 2, innerRadius * 2);
+            g.Restore(saved);
+        }
+        if (shape == DeadzoneShape.Radial)
+            g.DrawEllipse(outer, centerX - outerRadius, centerY - outerRadius, outerRadius * 2, outerRadius * 2);
+        else
+            g.DrawRectangle(outer, centerX - outerRadius, centerY - outerRadius, outerRadius * 2, outerRadius * 2);
         g.DrawEllipse(line, centerX - radius, centerY - radius, radius * 2, radius * 2);
         g.DrawLine(line, centerX - radius, centerY, centerX + radius, centerY);
         g.DrawLine(line, centerX, centerY - radius, centerX, centerY + radius);
@@ -253,6 +292,19 @@ internal static class GameProcesses
                 }
             }
         }
+
+        // Caminhos comuns conhecidos para garantir bloqueio mesmo se fechados
+        string[] common = [
+            @"C:\Program Files\Epic Games\rocketleague\Binaries\Win64\RocketLeague.exe",
+            Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), @"Epic Games\Launcher\EpicGamesLauncher.exe"),
+            Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFilesX86), @"Epic Games\Launcher\Portal\Binaries\Win64\EpicGamesLauncher.exe"),
+            Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFilesX86), @"Steam\steam.exe")
+        ];
+        foreach (var p in common)
+        {
+            if (File.Exists(p)) paths.Add(p);
+        }
+
         return [.. paths];
     }
 }

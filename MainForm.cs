@@ -5,18 +5,18 @@ namespace DualSenseStudio;
 
 internal sealed class MainForm : Form
 {
-    internal static readonly Color Canvas = Color.FromArgb(246, 247, 251);
-    internal static readonly Color Surface = Color.White;
-    internal static readonly Color TextColor = Color.FromArgb(29, 30, 49);
-    internal static readonly Color Muted = Color.FromArgb(91, 95, 119);
-    internal static readonly Color Accent = Color.FromArgb(91, 67, 203);
+    internal static readonly Color Canvas = Color.FromArgb(19, 21, 30);
+    internal static readonly Color Surface = Color.FromArgb(30, 33, 45);
+    internal static readonly Color TextColor = Color.FromArgb(238, 239, 248);
+    internal static readonly Color Muted = Color.FromArgb(174, 179, 200);
+    internal static readonly Color Accent = Color.FromArgb(151, 130, 255);
 
     private readonly ComboBox mode = ListBox(["Nativo · leitura e luz", "Virtual · saída Xbox 360"]);
     private readonly ComboBox controllers = ListBox([]);
     private readonly ComboBox presets = ListBox([]);
     private readonly Button connect = ActionButton("Conectar", prominent: true);
     private readonly Button refresh = ActionButton("Atualizar");
-    private readonly CheckBox exclusive = Check("Ocultar controle físico no jogo, Epic e Steam");
+    private readonly CheckBox exclusive = Check("Ocultar DualSense físico ao conectar (HidHide)");
     private readonly CheckBox autoProfile = Check("Selecionar pelo jogo em primeiro plano");
     private readonly Label status = LabelText("Pronto.", Muted);
     private readonly Label driverStatus = LabelText("", Muted);
@@ -63,6 +63,7 @@ internal sealed class MainForm : Form
 
     public MainForm()
     {
+        exclusive.Checked = true;
         Text = "DualSense Studio";
         Size = new(1090, 845);
         MinimumSize = new(1000, 720);
@@ -185,7 +186,7 @@ internal sealed class MainForm : Form
     private Panel StickTab()
     {
         var (page, content) = Tab("Analógicos");
-        content.Controls.Add(Description("Escolha como a zona morta reage ao movimento. Radial usa a distância ao centro, Axial trata cada eixo e Quadrada segue o maior eixo."));
+        content.Controls.Add(Description("Formato da zona morta: círculo, cruz ou quadrado. O desenho mostra a zona interna e o limite de saída máxima."));
         AddAxisPanels(content, ls, rs, stickView);
         return page;
     }
@@ -284,7 +285,7 @@ internal sealed class MainForm : Form
     {
         var (page, content) = Tab("Teste de delay");
         content.Controls.Add(Title("Medição no seu PC"));
-        content.Controls.Add(Description("Durante 10 segundos, o app mede o intervalo entre relatórios USB e o tempo de processamento após a leitura. No modo virtual, os relatórios com mudança também aparecem em uma linha separada."));
+        content.Controls.Add(Description("Durante 10 segundos, o app mede o intervalo entre as leituras USB e o tempo de processamento após cada leitura. No modo virtual, também são medidos os envios ao driver."));
         content.Controls.Add(delayButton);
         delayResult.MaximumSize = new(770, 0);
         delayResult.Margin = new(3, 20, 3, 12);
@@ -339,11 +340,24 @@ internal sealed class MainForm : Form
             status.Text = "Abrindo conexão USB…";
             device = await Task.Run(() => DualSenseDevice.Open(path), cancellation);
             cancellation.ThrowIfCancellationRequested();
-            if (virtualMode) output = new();
             string? isolationNotice = hide ? isolation.Start(path, GameProcesses.LauncherPaths()) : null;
-            status.Text = isolationNotice ?? (virtualMode
-                ? "Saída Xbox 360 ativa. Verifique entradas duplicadas antes de jogar."
-                : "DualSense nativo conectado. Os ajustes analógicos aparecem na prévia.");
+            cancellation.ThrowIfCancellationRequested();
+            if (virtualMode)
+            {
+                output = new();
+                status.Text = hide
+                    ? $"Saída Xbox 360 ativa. {isolationNotice}"
+                    : "Saída Xbox 360 ativa. O DualSense físico também pode aparecer no jogo.";
+
+                var runningGames = Process.GetProcessesByName("RocketLeague");
+                foreach (Process game in runningGames) game.Dispose();
+                if (runningGames.Length > 0)
+                    status.Text = "Saída Xbox 360 ativa. Reinicie o Rocket League para atualizar os controles detectados.";
+            }
+            else
+            {
+                status.Text = "DualSense nativo conectado. Os ajustes analógicos aparecem na prévia.";
+            }
             UpdateControls();
             while (true)
             {
@@ -414,11 +428,12 @@ internal sealed class MainForm : Form
         int length;
         while ((length = await pad.ReadReportAsync(report, cancellation).ConfigureAwait(false)) > 0)
         {
-            long received = Stopwatch.GetTimestamp();
+            DelayCapture? measurement = Volatile.Read(ref capture);
+            long received = measurement != null ? Stopwatch.GetTimestamp() : 0;
             if (!GamepadMapping.TryParse(report.AsSpan(0, length), out PhysicalReport raw)) continue;
             Xbox360State mapped = GamepadMapping.Map(raw, Volatile.Read(ref active));
             bool submitted = output?.Submit(mapped) == true;
-            Volatile.Read(ref capture)?.Record(received, Stopwatch.GetTimestamp(), submitted);
+            measurement?.Record(received, Stopwatch.GetTimestamp(), submitted);
             Volatile.Write(ref rawTriggers, raw.L2 | (raw.R2 << 8));
             Volatile.Write(ref mappedTriggers, mapped.LeftTrigger | (mapped.RightTrigger << 8));
             Volatile.Write(ref rawSticks, Pack(RawCoordinate(raw.Left.X), RawCoordinate(raw.Left.Y), RawCoordinate(raw.Right.X), RawCoordinate(raw.Right.Y)));
@@ -500,7 +515,7 @@ internal sealed class MainForm : Form
         delayButton.Enabled = device != null && displayedCapture == null;
         applyLight.Enabled = device != null && !applyingLight;
         driverStatus.Text = virtualMode
-            ? "Saída Xbox 360 · ViGEmBus necessário. Ocultação opcional via HidHide."
+            ? "Saída Xbox 360 · ViGEmBus necessário. HidHide oculta o controle físico de aplicativos compatíveis."
             : "O jogo recebe o DualSense diretamente. Curvas e zonas mortas podem ser visualizadas no app.";
     }
 
@@ -542,6 +557,7 @@ internal sealed class MainForm : Form
             LightArgb = light.ToArgb(), LightBrightness = (int)brightness.Value
         };
         Volatile.Write(ref active, settings);
+        stickView.UpdateSettings(settings.LeftStick, settings.LeftShape, settings.RightStick, settings.RightShape);
     }
 
     private void LoadProfiles()

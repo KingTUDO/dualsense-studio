@@ -8,7 +8,7 @@ internal static class Program
     [STAThread]
     private static int Main(string[] args)
     {
-        if (args is ["--verify", var result]) return Verify(result);
+        if (args is ["--verify", var result]) return Verify(result).GetAwaiter().GetResult();
         if (args is ["--calibrate-r2", var requested, var calibrationResult])
         {
             try
@@ -31,7 +31,7 @@ internal static class Program
         return 0;
     }
 
-    private static int Verify(string result)
+    private static async Task<int> Verify(string result)
     {
         try
         {
@@ -75,14 +75,14 @@ internal static class Program
             {
                 using var device = DualSenseDevice.Open(paths[0]);
                 using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(13));
-                int length = device.ReadReportAsync(report, timeout.Token).GetAwaiter().GetResult();
+                int length = await device.ReadReportAsync(report, timeout.Token).ConfigureAwait(false);
                 if (!GamepadMapping.TryParse(report.AsSpan(0, length), out _))
                     throw new InvalidDataException("O relatório do DualSense conectado não pôde ser decodificado.");
                 hardware = $"DualSense USB real: {length} bytes lidos e decodificados.";
                 var sample = new DelayCapture();
                 while (!sample.Finished)
                 {
-                    length = device.ReadReportAsync(report, timeout.Token).GetAwaiter().GetResult();
+                    length = await device.ReadReportAsync(report, timeout.Token).ConfigureAwait(false);
                     long received = Stopwatch.GetTimestamp();
                     if (length == 0) throw new IOException("O controle foi desconectado durante o teste.");
                     if (!GamepadMapping.TryParse(report.AsSpan(0, length), out var input)) continue;
@@ -159,11 +159,11 @@ internal sealed class DelayCapture
             Array.Sort(virtualTimes);
             virtualSummary = virtualTimes.Length == 0
                 ? "\nSaída virtual  |  Nenhuma mudança registrada. Mova um analógico ou aperte os gatilhos durante o teste."
-                : $"\nSaída virtual  |  {virtualTimes.Length:N0} mudanças enviadas  ·  p95 {Percentile(virtualTimes, 0.95):F4} ms até o envio";
+                : $"\nSaída virtual  |  {virtualTimes.Length:N0} mudanças  ·  p95 {Percentile(virtualTimes, 0.95):F4} ms  ·  p99 {Percentile(virtualTimes, 0.99):F4} ms  ·  máx. {virtualTimes[^1]:F4} ms";
         }
         return $"{length:N0} relatórios  •  {hz:F1} Hz observados{limit}\n\n" +
             $"Tempo no app  |  p50 {Percentile(proc, 0.50):F4} ms  ·  p95 {Percentile(proc, 0.95):F4} ms  ·  p99 {Percentile(proc, 0.99):F4} ms\n" +
-            $"Intervalo USB  |  p50 {Percentile(periods, 0.50):F3} ms  ·  p95 {Percentile(periods, 0.95):F3} ms  ·  p99 {Percentile(periods, 0.99):F3} ms" + virtualSummary;
+            $"Entre leituras USB  |  p50 {Percentile(periods, 0.50):F3} ms  ·  p95 {Percentile(periods, 0.95):F3} ms  ·  p99 {Percentile(periods, 0.99):F3} ms  ·  máx. {periods[^1]:F3} ms" + virtualSummary;
     }
 
     private static double Percentile(double[] values, double p) => values[(int)Math.Ceiling(values.Length * p) - 1];

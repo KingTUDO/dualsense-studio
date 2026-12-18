@@ -4,9 +4,9 @@ namespace DualSenseStudio;
 
 internal static class StudioDrawing
 {
-    public static readonly Color Lavender = Color.FromArgb(236, 231, 255);
-    public static readonly Color Sidebar = Color.FromArgb(239, 240, 248);
-    public static readonly Color Border = Color.FromArgb(224, 225, 236);
+    public static readonly Color Lavender = Color.FromArgb(54, 49, 77);
+    public static readonly Color Sidebar = Color.FromArgb(24, 26, 36);
+    public static readonly Color Border = Color.FromArgb(62, 65, 82);
 
     public static GraphicsPath Rounded(RectangleF area, float radius)
     {
@@ -140,7 +140,7 @@ internal sealed class StudioHeading : Control
         float height = Height / dpi;
         using var shape = StudioDrawing.Rounded(new RectangleF(0, 0, width - 1, height - 1), 16);
         using var gradient = new LinearGradientBrush(new RectangleF(0, 0, width, height),
-            Color.FromArgb(244, 239, 255), Color.FromArgb(224, 223, 253), 12);
+            Color.FromArgb(46, 40, 68), Color.FromArgb(37, 41, 67), 12);
         e.Graphics.FillPath(gradient, shape);
 
         GraphicsState clipped = e.Graphics.Save();
@@ -292,7 +292,7 @@ internal sealed class StudioButton : Button
         e.Graphics.Clear(icon is null ? Parent?.BackColor == Color.Transparent ? MainForm.Surface : MainForm.Canvas : StudioDrawing.Sidebar);
         e.Graphics.SmoothingMode = SmoothingMode.AntiAlias;
         Color fill = icon is not null ? selected || hovering ? StudioDrawing.Lavender : StudioDrawing.Sidebar
-            : prominent && Enabled ? MainForm.Accent : hovering ? StudioDrawing.Lavender : MainForm.Surface;
+            : prominent && Enabled ? Color.FromArgb(93, 70, 194) : hovering ? StudioDrawing.Lavender : MainForm.Surface;
         if (pressed && Enabled) fill = ControlPaint.Dark(fill, .12f);
         Color border = icon is null && (!prominent || !Enabled) ? StudioDrawing.Border : Color.Transparent;
         if (Focused && ShowFocusCues) border = MainForm.Accent;

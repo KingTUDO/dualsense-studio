@@ -1,0 +1,54 @@
+DualSense Studio 0.1.4 — Windows x64
+
+Extraia o ZIP inteiro e abra DualSense Studio.exe. Conecte o DualSense padrão com
+um cabo USB de dados. O perfil Rocket League começa com o R2 chegando à saída
+máxima quando a leitura física alcança cerca de 90%.
+
+Modo nativo
+Selecione Nativo · leitura e luz e clique em Conectar. O jogo continua lendo o
+DualSense diretamente. O app mostra a leitura física e uma prévia dos ajustes.
+A aba Luz permite aplicar cor, brilho ou apagar a barra de luz do controle.
+Na seção Gatilhos, Aplicar R2 no Windows altera o ponto final desse eixo
+no DirectInput. Jogos que usam o DirectInput calibrado recebem o ajuste pelo
+DualSense físico. Reabra o jogo após aplicar. Use Restaurar R2 para
+repor a calibração que existia antes. O ajuste pode afetar outros jogos que usam
+o mesmo controle pelo DirectInput.
+
+Modo virtual
+Instale o driver ViGEmBus para usar a saída Xbox 360. O ViGEmBus é um projeto
+encerrado e o instalador oficial continua disponível no repositório original:
+https://github.com/nefarius/ViGEmBus/releases/latest
+
+Para ocultar o DualSense físico também é necessário o HidHide:
+https://github.com/nefarius/HidHide/releases/latest
+
+Selecione Virtual · saída Xbox 360. Marque Ocultar controle físico para que o
+HidHide bloqueie o acesso ao DualSense selecionado. Conecte e abra o jogo depois
+que a saída estiver ativa. Se precisar reconectar o cabo para aplicar a regra,
+use a mesma porta USB em até 20 segundos. Verifique que cada comando é recebido
+uma única vez. Aplicativos na lista de exceções e leitores de Raw Input podem
+continuar vendo o controle físico. A opção Desconectar remove as regras criadas
+pelo app. Depois de um encerramento forçado, reabra o app para recuperar as regras.
+
+Steam e Epic
+O isolamento atua no dispositivo físico e deixa a saída Xbox 360 disponível. Na
+Steam, abra Propriedades do jogo → Controle → Desativar Steam Input para evitar
+uma segunda camada de remapeamento. Para a versão Epic do Rocket League, abra o
+jogo pelo Epic Games Launcher. A compatibilidade com Rocket League e Easy
+Anti-Cheat depende da leitura de controles feita pelo jogo e precisa ser testada.
+
+Teste de delay
+Execute o teste de 10 segundos em cada modo para ver os dois resultados na mesma
+tela. O app mede o intervalo entre relatórios USB e o tempo local de processamento.
+No modo virtual, mova os analógicos ou aperte os gatilhos para ver quantas
+mudanças foram enviadas e o p95, p99 e máximo até o envio ao driver. Cada mudança é enviada
+assim que é processada. A medição termina antes de o jogo ler o comando.
+
+Perfis
+Use Perfis e jogos para salvar ajustes com o nome do executável, como
+RocketLeague.exe. A opção de selecionar pelo jogo em primeiro plano troca para
+um perfil salvo quando o executável correspondente ganha foco. Os perfis ficam
+em %LOCALAPPDATA%\DualSenseStudio\profiles.json.
+
+Documentação do HidHide:
+https://docs.nefarius.at/projects/HidHide/FAQ/

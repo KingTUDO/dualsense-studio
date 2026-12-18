@@ -86,19 +86,49 @@ internal sealed class InputIsolation : IDisposable
             var allowed = ReadList(driver, Control.GetWhitelist);
             var addApplication = !allowed.Contains(application, PathComparer);
             var addDevice = !hidden.Contains(device, PathComparer);
-            var launcherStatus = string.Concat(launcherExecutables.Select(executable => DescribeLauncher(allowed, executable)));
+
+            // Mapear executáveis que devem ser bloqueados (Epic, Rocket League, Steam, etc.)
+            var blockedTargets = new HashSet<string>(PathComparer);
+            foreach (var launcher in launcherExecutables)
+            {
+                var native = ToNativeDevicePath(launcher);
+                if (native != null)
+                    blockedTargets.Add(native);
+            }
+
+            var removedFromWhitelist = new List<string>();
+            var filteredAllowed = new List<string>();
+            foreach (var entry in allowed)
+            {
+                bool isGameOrLauncher = blockedTargets.Contains(entry) || IsKnownGameOrLauncher(entry);
+                if (isGameOrLauncher && !PathComparer.Equals(entry, application))
+                {
+                    removedFromWhitelist.Add(entry);
+                }
+                else
+                {
+                    filteredAllowed.Add(entry);
+                }
+            }
+
+            bool whitelistModified = removedFromWhitelist.Count > 0 || addApplication;
+            if (addApplication && !filteredAllowed.Contains(application, PathComparer))
+            {
+                filteredAllowed.Add(application);
+            }
 
             // Signed older releases do not expose this optional IOCTL. In newer
             // releases the driver automatically clears these entries on process exit.
-            if (wasEnabled && addDevice && !addApplication && TryAddSessionCloak(driver, device))
+            if (wasEnabled && addDevice && !addApplication && removedFromWhitelist.Count == 0 && TryAddSessionCloak(driver, device))
             {
                 sessionCloak = true;
             }
-            else if (addDevice || addApplication || !wasEnabled)
+            else if (addDevice || whitelistModified || !wasEnabled)
             {
-                SaveJournal(new IsolationJournal(1, device, application, addDevice, addApplication, !wasEnabled));
-                if (addApplication)
-                    WriteList(driver, Control.SetWhitelist, allowed.Append(application));
+                SaveJournal(new IsolationJournal(1, device, application, addDevice, addApplication, !wasEnabled,
+                    removedFromWhitelist.Count > 0 ? removedFromWhitelist : null));
+                if (whitelistModified)
+                    WriteList(driver, Control.SetWhitelist, filteredAllowed);
                 if (addDevice)
                     WriteList(driver, Control.SetBlacklist, hidden.Append(device));
                 if (!wasEnabled)
@@ -107,8 +137,11 @@ internal sealed class InputIsolation : IDisposable
             }
 
             IsActive = true;
-            return "Isolamento configurado para o DualSense selecionado. Reconecte o controle na mesma porta USB e abra o jogo novamente."
-                + launcherStatus;
+            string launcherNotice = removedFromWhitelist.Count > 0
+                ? $" {removedFromWhitelist.Count} app(s) (Epic/Rocket League) removido(s) da exceção do HidHide."
+                : " Epic Games e Rocket League bloqueados no HidHide para o controle físico.";
+
+            return "Isolamento configurado para o DualSense selecionado." + launcherNotice;
         }
         catch (Exception startError)
         {
@@ -212,6 +245,23 @@ internal sealed class InputIsolation : IDisposable
             WriteList(driver, Control.SetBlacklist, hidden);
         if (journal.AddedApplication && allowed.RemoveAll(entry => PathComparer.Equals(entry, journal.Application)) != 0)
             WriteList(driver, Control.SetWhitelist, allowed);
+
+        // Restaurar entradas da Whitelist que foram temporariamente removidas (Epic, Rocket League, Steam)
+        if (journal.RemovedWhitelist != null && journal.RemovedWhitelist.Count > 0)
+        {
+            var currentAllowed = ReadList(driver, Control.GetWhitelist);
+            bool updated = false;
+            foreach (var item in journal.RemovedWhitelist)
+            {
+                if (!currentAllowed.Contains(item, PathComparer))
+                {
+                    currentAllowed.Add(item);
+                    updated = true;
+                }
+            }
+            if (updated)
+                WriteList(driver, Control.SetWhitelist, currentAllowed);
+        }
 
         if ((journal.AddedDevice && ReadList(driver, Control.GetBlacklist).Contains(journal.Device, PathComparer))
             || (journal.AddedApplication && ReadList(driver, Control.GetWhitelist).Contains(journal.Application, PathComparer))
@@ -446,8 +496,46 @@ internal sealed class InputIsolation : IDisposable
         return new Win32Exception(error, $"Falha ao {action}. {detail}");
     }
 
+    private static string? ToNativeDevicePath(string? filePath)
+    {
+        if (string.IsNullOrWhiteSpace(filePath) || !File.Exists(filePath))
+            return null;
+
+        try
+        {
+            using var file = CreateFile(Path.GetFullPath(filePath), 0, ShareAll, IntPtr.Zero, OpenExisting, 0, IntPtr.Zero);
+            if (file.IsInvalid)
+                return null;
+
+            const uint volumeNameNt = 2;
+            var nativePath = new StringBuilder(32768);
+            var size = GetFinalPathNameByHandle(file, nativePath, (uint)nativePath.Capacity, volumeNameNt);
+            if (size == 0 || size >= nativePath.Capacity)
+                return null;
+
+            return nativePath.ToString();
+        }
+        catch
+        {
+            return null;
+        }
+    }
+
+    private static bool IsKnownGameOrLauncher(string path)
+    {
+        if (string.IsNullOrWhiteSpace(path))
+            return false;
+
+        string name = Path.GetFileName(path);
+        return name.Equals("RocketLeague.exe", StringComparison.OrdinalIgnoreCase)
+            || name.Equals("EpicGamesLauncher.exe", StringComparison.OrdinalIgnoreCase)
+            || name.Equals("EOSOverlayRenderer-Win64-Shipping.exe", StringComparison.OrdinalIgnoreCase)
+            || name.Equals("Steam.exe", StringComparison.OrdinalIgnoreCase)
+            || name.Equals("steamwebhelper.exe", StringComparison.OrdinalIgnoreCase);
+    }
+
     private sealed record IsolationJournal(int Version, string Device, string Application,
-        bool AddedDevice, bool AddedApplication, bool EnabledCloak);
+        bool AddedDevice, bool AddedApplication, bool EnabledCloak, List<string>? RemovedWhitelist = null);
 
     private enum Control : uint
     {

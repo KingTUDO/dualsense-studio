@@ -8,7 +8,7 @@ Aplicativo para Windows x64 que ajusta o DualSense padrão conectado por USB.
 
 ## Instalar
 
-1. Baixe o [instalador para Windows x64](https://github.com/KingTUDO/dualsense-studio/releases/latest/download/DualSense-Studio-Setup-0.1.3-win-x64.exe).
+1. Na [versão mais recente](https://github.com/KingTUDO/dualsense-studio/releases/latest), baixe o instalador para Windows x64.
 2. Abra o instalador e siga as instruções. Depois, abra **DualSense Studio** pelo menu Iniciar e conecte o controle com um cabo USB de dados.
 
 O instalador configura o aplicativo para o usuário atual. O modo nativo funciona com o DualSense conectado por USB. Se quiser usar a saída virtual ou ocultar o controle físico, consulte os links para ViGEmBus e HidHide no arquivo `LEIA-ME.txt`, na pasta de instalação.

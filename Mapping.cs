@@ -4,7 +4,7 @@ internal enum ResponseCurve { Linear, Suave, Agressiva, Larga, ExtraLarga }
 internal enum DeadzoneShape { Radial, Axial, Quadrada }
 
 internal sealed record AxisSettings(int Inner = 0, int End = 100, int Anti = 0,
-    ResponseCurve Curve = ResponseCurve.Linear)
+    ResponseCurve Curve = ResponseCurve.Linear, int AntiBuffer = 0)
 {
     public double Transform(double magnitude)
     {
@@ -22,7 +22,8 @@ internal sealed record AxisSettings(int Inner = 0, int End = 100, int Anti = 0,
             _ => scaled
         };
         double anti = Math.Clamp(Anti, 0, 99) / 100d;
-        return anti + (1 - anti) * curved;
+        double buffer = Math.Clamp(AntiBuffer, 0, 99) / 100d;
+        return Math.Max(0, anti + (1 - anti) * curved - buffer) / (1 - buffer);
     }
 
     public byte MapTrigger(byte input)
